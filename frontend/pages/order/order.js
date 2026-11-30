@@ -1,7 +1,7 @@
 Page({
   data: {
     tab: [{name: '商品订单', isclick: true}, {name: '影票订单', isclick: false}],
-    active: 0, isOpen: false, notifications: [], shopping_order: [], ticketList: [],
+    active: 0, isOpen: false, notifications: [], ticketNotifications: [], shopping_order: [], ticketList: [],
     ticketLoading: false, ticketError: ''
   },
   onLoad(options) {
@@ -18,7 +18,7 @@ Page({
   },
   loadOrders() {
     const id = wx.getStorageSync('id') || this.data.id;
-    const type = wx.getStorageSync('user') || 1;
+    const token = wx.getStorageSync('ticketAccessToken');
     if (!id) return;
     wx.request({
       url: 'http://127.0.0.1:8080/shopping_order', data: {id},
@@ -28,12 +28,16 @@ Page({
         }
       }
     });
+    if (!token) {
+      this.setData({ticketList: [], ticketError: '请重新登录后查看影票订单'});
+      return;
+    }
     this.setData({ticketLoading: true, ticketError: ''});
     wx.request({
-      url: 'http://127.0.0.1:8080/ticket_orders', data: {id, type},
+      url: 'http://127.0.0.1:8080/ticket_orders', header: {Authorization: 'Bearer ' + token},
       success: (res) => {
         if (res.statusCode === 200 && Array.isArray(res.data)) this.setData({ticketList: res.data});
-        else this.setData({ticketError: '影票订单加载失败，请重试'});
+        else this.setData({ticketError: res.statusCode === 401 ? '登录已失效，请重新登录' : '影票订单加载失败，请重试'});
       },
       fail: () => this.setData({ticketError: '影票订单加载失败，请重试'}),
       complete: () => this.setData({ticketLoading: false})
@@ -46,6 +50,18 @@ Page({
       url: 'http://127.0.0.1:8080/order_notifications', data: {id},
       success: (res) => {
         if (res.statusCode === 200 && Array.isArray(res.data)) this.setData({notifications: res.data});
+      }
+    });
+    const token = wx.getStorageSync('ticketAccessToken');
+    if (!token) {
+      this.setData({ticketNotifications: []});
+      return;
+    }
+    wx.request({
+      url: 'http://127.0.0.1:8080/ticket_notifications', header: {Authorization: 'Bearer ' + token},
+      success: (res) => {
+        if (res.statusCode === 200 && Array.isArray(res.data)) this.setData({ticketNotifications: res.data});
+        if (res.statusCode === 401) this.setData({ticketNotifications: []});
       }
     });
   },

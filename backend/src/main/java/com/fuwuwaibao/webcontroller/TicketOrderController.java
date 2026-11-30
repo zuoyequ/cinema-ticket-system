@@ -1,8 +1,13 @@
 package com.fuwuwaibao.webcontroller;
 
 import com.fuwuwaibao.service.TicketOrderService;
+import com.fuwuwaibao.service.TicketAccessTokens.Account;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -11,10 +16,11 @@ import java.util.Map;
 
 @RestController
 public class TicketOrderController {
+    private static final Logger log = LoggerFactory.getLogger(TicketOrderController.class);
     private final TicketOrderService tickets;
     public TicketOrderController(TicketOrderService tickets) { this.tickets = tickets; }
 
-    public record BookingRequest(int userId, int userType, int showId, List<Integer> seatIds, String requestId) {}
+    public record BookingRequest(Integer userId, Integer userType, int showId, List<Integer> seatIds, String requestId) {}
 
     @GetMapping("/ticket_show")
     public Map<String, Object> show(@RequestParam int id) { return tickets.show(id); }
@@ -23,13 +29,30 @@ public class TicketOrderController {
     public List<Map<String, Object>> seats(@RequestParam int showId) { return tickets.seats(showId); }
 
     @PostMapping("/ticket_orders")
-    public Map<String, Object> book(@RequestBody BookingRequest request) {
-        return tickets.book(request.userId(), request.userType(), request.showId(), request.seatIds(), request.requestId());
+    public Map<String, Object> book(@AuthenticationPrincipal Account account, @RequestBody BookingRequest request) {
+        verifyOwner(account, request.userId(), request.userType());
+        Map<String, Object> order = tickets.book(account.id(), account.type(), request.showId(), request.seatIds(), request.requestId());
+        log.info("ticket_booking_succeeded orderId={} accountId={} accountType={}", order.get("id"), account.id(), account.type());
+        return order;
     }
 
     @GetMapping("/ticket_orders")
-    public List<Map<String, Object>> orders(@RequestParam int id, @RequestParam(defaultValue = "1") int type) {
-        return tickets.orders(id, type);
+    public List<Map<String, Object>> orders(@AuthenticationPrincipal Account account, @RequestParam(required = false) Integer id,
+                                            @RequestParam(required = false) Integer type) {
+        verifyOwner(account, id, type);
+        return tickets.orders(account.id(), account.type());
+    }
+
+    @GetMapping("/ticket_notifications")
+    public List<Map<String, Object>> notifications(@AuthenticationPrincipal Account account) {
+        return tickets.notifications(account.id(), account.type());
+    }
+
+    private void verifyOwner(Account account, Integer id, Integer type) {
+        if ((id != null && id != account.id()) || (type != null && type != account.type())) {
+            log.warn("ticket_access_denied accountId={} accountType={}", account.id(), account.type());
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只能操作当前登录账号的影票订单");
+        }
     }
 
     @ExceptionHandler(ResponseStatusException.class)

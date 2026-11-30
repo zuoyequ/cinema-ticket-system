@@ -107,16 +107,15 @@ Page({
   },
   submitBooking() {
     if (this.data.buying) return;
-    const userId = Number(wx.getStorageSync('id'));
-    const userType = Number(wx.getStorageSync('user'));
-    if (!userId || !userType) { wx.showToast({title: '请先登录', icon: 'none'}); return; }
+    const token = wx.getStorageSync('ticketAccessToken');
+    if (!token) { wx.showToast({title: '请先登录', icon: 'none'}); return; }
     if (!this._requestId) this._requestId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     this.setData({buying: true});
     wx.request({
       url: 'http://127.0.0.1:8080/ticket_orders', method: 'POST',
-      header: {'content-type': 'application/json'},
+      header: {'content-type': 'application/json', Authorization: 'Bearer ' + token},
       data: {
-        userId, userType, showId: this.data.show.buy_id, requestId: this._requestId,
+        showId: this.data.show.buy_id, requestId: this._requestId,
         seatIds: this.data.selectedIndex.map(i => this.data.seats[i].id)
       },
       success: (res) => {
@@ -131,7 +130,8 @@ Page({
             }
           });
         } else {
-          wx.showModal({title: '购票未成功', content: res.data.message || '请稍后重试', showCancel: false});
+          const message = res.statusCode === 401 ? '登录已失效，请重新登录' : (res.data && res.data.message) || '请稍后重试';
+          wx.showModal({title: '购票未成功', content: message, showCancel: false});
           if (res.statusCode === 409) { this._requestId = null; this.loadSeats(); }
         }
       },
